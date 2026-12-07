@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>АСУ Склад-Аналітика</title>
+  <script>
+    /* Тема береться з налаштувань системи ще до відмальовування — без «блимання» */
+    document.documentElement.setAttribute('data-bs-theme',
+      window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  </script>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    /* Категоріальна палітра діаграми: 8 слотів у фіксованому порядку + нейтральний «Інші» */
+    :root {
+      --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600;
+      --c5:#ee7fac; --c6:#008a17; --c7:#6a4ce2; --c8:#ec4647; --c-other:#9c9c9c;
+    }
+    [data-bs-theme="dark"] {
+      --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05;
+      --c5:#e24d8b; --c6:#0aac23; --c7:#9887ef; --c8:#eb6263; --c-other:#6b6b6b;
+    }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .hero { font-size: clamp(2rem, 1.2rem + 3.2vw, 3rem); font-weight: 600; line-height: 1.1; white-space: nowrap; overflow: hidden; }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .dot, .swatch { display: inline-block; flex: none; width: .65rem; height: .65rem; }
+    .dot { border-radius: 50%; }
+    .swatch { width: .8rem; height: .8rem; border-radius: 3px; }
+    .table-responsive { position: relative; }  /* щоб приховані підписи не розширювали сторінку */
+    .name-cell { min-width: 11rem; max-width: 18rem; overflow-wrap: anywhere; }
+    .badge-cat { white-space: normal; text-align: left; font-weight: 400; }
+    .tile { background: var(--bs-tertiary-bg); border-radius: var(--bs-border-radius); padding: .6rem .25rem; }
+    .tile-label { font-size: .8rem; color: var(--bs-secondary-color); }
+    .tile-value { font-size: 1.25rem; font-weight: 600; line-height: 1.2; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body class="bg-body-tertiary">
+
+  <!-- ШАПКА -->
+  <header class="navbar bg-body border-bottom sticky-top">
+    <div class="container-fluid mx-auto px-3 px-lg-4" style="max-width: 1400px;">
+      <h1 class="navbar-brand h5 mb-0 d-flex align-items-center gap-2 fw-semibold">
+        <i class="bi bi-box-seam-fill text-primary" aria-hidden="true"></i>
+        АСУ Склад-Аналітика
+      </h1>
+      <span id="storageStatus" class="small text-body-secondary"></span>
+    </div>
+  </header>
+
+  <main class="container-fluid mx-auto px-3 px-lg-4 py-4" style="max-width: 1400px;">
+    <div class="row g-4">
+
+      <!-- ЛІВА КОЛОНКА: ПАНЕЛЬ УПРАВЛІННЯ -->
+      <section class="col-lg-7 col-xl-8" aria-labelledby="controlTitle">
+        <div class="card shadow-sm">
+          <div class="card-header bg-body">
+            <h2 id="controlTitle" class="h6 mb-0">Панель управління · товари на складі</h2>
+          </div>
+
+          <div class="card-body border-bottom">
+            <div class="row g-2">
+              <div class="col-12 col-md">
+                <label for="search" class="visually-hidden">Пошук за назвою</label>
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+                  <input id="search" type="search" class="form-control" placeholder="Живий пошук за назвою…" autocomplete="off">
+                </div>
+              </div>
+              <div class="col-12 col-md-5">
+                <label for="categoryFilter" class="visually-hidden">Фільтр за категорією</label>
+                <select id="categoryFilter" class="form-select">
+                  <option value="">Усі категорії</option>
+                </select>
+              </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+              <button type="button" id="addBtn" class="btn btn-primary">
+                <i class="bi bi-plus-lg" aria-hidden="true"></i> Додати товар
+              </button>
+              <button type="button" id="exportBtn" class="btn btn-outline-success">
+                <i class="bi bi-filetype-csv" aria-hidden="true"></i> Експорт CSV
+              </button>
+              <button type="button" id="demoBtn" class="btn btn-link text-body-secondary ms-auto">
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Демо-дані
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <caption class="visually-hidden">Список товарів на складі</caption>
+              <thead>
+                <tr class="small text-body-secondary">
+                  <th scope="col">Назва</th>
+                  <th scope="col">Категорія</th>
+                  <th scope="col" class="text-end">Кількість</th>
+                  <th scope="col" class="text-end">Ціна</th>
+                  <th scope="col" class="text-end">Сума</th>
+                  <th scope="col" class="text-end"><span class="visually-hidden">Дії</span></th>
+                </tr>
+              </thead>
+              <tbody id="productsBody"></tbody>
+            </table>
+          </div>
+
+          <div class="card-footer bg-body d-flex flex-wrap justify-content-between gap-2 small">
+            <span id="countInfo" class="text-body-secondary" aria-live="polite"></span>
+            <span>Разом за поточним фільтром: <strong id="filteredTotal" class="tnum">0,00 ₴</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ПРАВА КОЛОНКА: ПАНЕЛЬ АНАЛІТИКИ -->
+      <aside class="col-lg-5 col-xl-4" aria-labelledby="analyticsTitle">
+        <div class="d-grid gap-4">
+
+          <section class="card shadow-sm" aria-labelledby="analyticsTitle">
+            <div class="card-body">
+              <h2 id="analyticsTitle" class="h6 text-body-secondary mb-1">Загальна вартість складу</h2>
+              <p id="totalValue" class="hero mb-3">0,00 ₴</p>
+              <div class="row row-cols-3 g-2 text-center">
+                <div class="col"><div class="tile">
+                  <div id="statItems" class="tile-value">0</div>
+                  <div class="tile-label">позицій</div>
+                </div></div>
+                <div class="col"><div class="tile">
+                  <div id="statUnits" class="tile-value">0</div>
+                  <div class="tile-label">одиниць</div>
+                </div></div>
+                <div class="col"><div class="tile">
+                  <div id="statLow" class="tile-value">0</div>
+                  <div class="tile-label">закінчується</div>
+                </div></div>
+              </div>
+            </div>
+          </section>
+
+          <section id="chartCard" class="card shadow-sm" aria-labelledby="chartTitle">
+            <div class="card-body">
+              <h2 id="chartTitle" class="h6 mb-0">Розподіл активів за категоріями</h2>
+              <p class="small text-body-secondary mb-3">Частка категорії у вартості всього складу</p>
+              <div id="chartWrap" class="mx-auto" style="max-width: 280px;">
+                <canvas id="assetChart" role="img" aria-label="Діаграма розподілу вартості складу за категоріями"></canvas>
+              </div>
+              <p id="chartEmpty" class="text-center text-body-secondary my-4 d-none">
+                Немає даних для діаграми — додайте товари з ціною та кількістю.
+              </p>
+              <ul id="chartLegend" class="list-unstyled small mt-3 mb-0"></ul>
+            </div>
+          </section>
+
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="container-fluid mx-auto px-3 px-lg-4 pb-4 small text-body-secondary" style="max-width: 1400px;">
+    Дані зберігаються локально у вашому браузері (localStorage) і не передаються на сервер.
+  </footer>
+
+  <!-- МОДАЛЬНЕ ВІКНО: ДОДАВАННЯ / РЕДАГУВАННЯ -->
+  <div class="modal fade" id="productModal" tabindex="-1" aria-labelledby="productModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="productForm" novalidate>
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="productModalTitle">Новий товар</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label for="fName" class="form-label">Назва</label>
+            <input id="fName" class="form-control" required maxlength="80" autocomplete="off">
+            <div class="invalid-feedback">Вкажіть назву товару.</div>
+          </div>
+          <div class="mb-3">
+            <label for="fCategory" class="form-label">Категорія</label>
+            <input id="fCategory" class="form-control" list="categoryList" required maxlength="40" autocomplete="off">
+            <datalist id="categoryList"></datalist>
+            <div class="invalid-feedback">Вкажіть категорію (оберіть існуючу або введіть нову).</div>
+          </div>
+          <div class="row g-3">
+            <div class="col-6">
+              <label for="fQty" class="form-label">Кількість, шт.</label>
+              <input id="fQty" type="number" class="form-control" required min="0" max="1000000" step="1" inputmode="numeric">
+              <div class="invalid-feedback">Ціле число від 0 до 1 000 000.</div>
+            </div>
+            <div class="col-6">
+              <label for="fPrice" class="form-label">Ціна, грн</label>
+              <input id="fPrice" type="number" class="form-control" required min="0" max="1000000" step="0.01" inputmode="decimal">
+              <div class="invalid-feedback">Число від 0 до 1 000 000.</div>
+            </div>
+          </div>
+          <p class="mt-3 mb-0 text-body-secondary">Сума позиції: <strong id="fLineTotal" class="text-body tnum">0,00 ₴</strong></p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Скасувати</button>
+          <button type="submit" class="btn btn-primary">Зберегти</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНЕ ВІКНО: ПІДТВЕРДЖЕННЯ -->
+  <div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="confirmTitle">Підтвердження</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрити"></button>
+        </div>
+        <div class="modal-body" id="confirmText"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Скасувати</button>
+          <button type="button" class="btn btn-danger" id="confirmOk">Підтвердити</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ПОВІДОМЛЕННЯ -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="toast" class="toast align-items-center text-bg-dark border-0" role="status" aria-live="polite" aria-atomic="true">
+      <div class="d-flex">
+        <div class="toast-body" id="toastText"></div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Закрити"></button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+  'use strict';
+
+  /* ================== КОНСТАНТИ ТА СТАН ================== */
+  const STORAGE_KEY = 'sklad-analytics-products';   // масив товарів (JSON)
+  const SLOTS_KEY   = 'sklad-analytics-colors';     // закріплення кольорів за категоріями
+  const LOW_STOCK   = 5;                            // «закінчується», якщо кількість ≤ 5
+  const MAX_SLOTS   = 8;                            // кількість кольорів палітри діаграми
+
+  const DEMO_PRODUCTS = [
+    { name: 'Ноутбук Lenovo IdeaPad 3',        category: 'Комп’ютерна техніка',   quantity: 8,   price: 24999 },
+    { name: 'Монітор Dell 24"',                category: 'Комп’ютерна техніка',   quantity: 15,  price: 6450 },
+    { name: 'Мишка Logitech M185',             category: 'Периферія',             quantity: 40,  price: 389 },
+    { name: 'Клавіатура Logitech K120',        category: 'Периферія',             quantity: 35,  price: 549 },
+    { name: 'Роутер TP-Link Archer C6',        category: 'Мережеве обладнання',   quantity: 12,  price: 1399 },
+    { name: 'Комутатор 8 портів',              category: 'Мережеве обладнання',   quantity: 4,   price: 899 },
+    { name: 'Кабель UTP Cat6 (бухта 305 м)',   category: 'Мережеве обладнання',   quantity: 3,   price: 4200 },
+    { name: 'Папір А4 (500 арк.)',             category: 'Канцелярія',            quantity: 120, price: 189 },
+    { name: 'Ручка кулькова синя',             category: 'Канцелярія',            quantity: 300, price: 12.5 },
+    { name: 'Картридж HP 85A',                 category: 'Витратні матеріали',    quantity: 18,  price: 1250 },
+    { name: 'Тонер-картридж Canon 725',        category: 'Витратні матеріали',    quantity: 0,   price: 980 },
+    { name: 'Флешка Kingston 64 ГБ',           category: 'Носії інформації',      quantity: 55,  price: 280 }
+  ];
+
+  let products = [];            // головний масив об’єктів {id, name, category, quantity, price}
+  let slots = new Map();        // категорія -> номер кольору (0..7), стабільний між змінами фільтрів
+  let storageOk = true;
+  let editingId = null;
+  let pendingConfirm = null;
+  let chart = null;
+  let chartRows = [];
+  let chartTotal = 0;
+
+  /* ================== ДОПОМІЖНІ ФУНКЦІЇ ================== */
+  const $ = (id) => document.getElementById(id);
+  const fmtMoney = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH' });
+  const fmtInt   = new Intl.NumberFormat('uk-UA');
+  const fmtPct   = new Intl.NumberFormat('uk-UA', { style: 'percent', maximumFractionDigits: 1 });
+
+  const toCents    = (x) => Math.round(x * 100);                       // гроші рахуємо в копійках — без похибок float
+  const money      = (cents) => fmtMoney.format(cents / 100);
+  const lineCents  = (p) => toCents(p.price) * p.quantity;             // вартість позиції
+  const totalCents = (list) => list.reduce((s, p) => s + lineCents(p), 0);
+  const cleanText  = (s) => String(s).trim().replace(/\s+/g, ' ');
+  const uid        = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const cssVar     = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const esc        = (s) => String(s).replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function showToast(text) {
+    $('toastText').textContent = text;
+    bootstrap.Toast.getOrCreateInstance($('toast'), { delay: 2500 }).show();
+  }
+
+  /* ================== ЗБЕРЕЖЕННЯ (localStorage) ================== */
+  function sanitizeProduct(p) {
+    if (!p || typeof p !== 'object') return null;
+    const name = typeof p.name === 'string' ? cleanText(p.name) : '';
+    const category = typeof p.category === 'string' ? cleanText(p.category) : '';
+    const quantity = Number(p.quantity);
+    const price = Number(p.price);
+    if (!name || !category) return null;
+    if (!Number.isInteger(quantity) || quantity < 0) return null;
+    if (!Number.isFinite(price) || price < 0) return null;
+    return { id: typeof p.id === 'string' && p.id ? p.id : uid(), name, category, quantity, price: toCents(price) / 100 };
+  }
+
+  /* Кожній категорії закріплюється свій колір; новий отримує перший вільний слот. */
+  function syncSlots() {
+    const present = new Set(products.map((p) => p.category));
+    const next = new Map();
+    const used = new Set();
+    slots.forEach((slot, cat) => {
+      if (present.has(cat) && !used.has(slot)) { next.set(cat, slot); used.add(slot); }
+    });
+    products.forEach((p) => {
+      if (next.has(p.category)) return;
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        if (!used.has(i)) { next.set(p.category, i); used.add(i); break; }
+      }
+    });
+    slots = next;
+  }
+
+  function saveState() {
+    syncSlots();
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(products));
+      localStorage.setItem(SLOTS_KEY, JSON.stringify([...slots]));
+      storageOk = true;
+    } catch (e) {
+      storageOk = false;
+    }
+    renderStorageStatus();
+  }
+
+  /* Повертає true, якщо у сховищі були коректні дані. */
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw === null) return false;
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data)) return false;
+      products = data.map(sanitizeProduct).filter(Boolean);
+      const rawSlots = JSON.parse(localStorage.getItem(SLOTS_KEY) || '[]');
+      slots = new Map(Array.isArray(rawSlots)
+        ? rawSlots.filter((e) => Array.isArray(e) && typeof e[0] === 'string' &&
+                                 Number.isInteger(e[1]) && e[1] >= 0 && e[1] < MAX_SLOTS)
+        : []);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function seedDemo() {
+    products = DEMO_PRODUCTS.map((p) => ({ id: uid(), ...p }));
+    slots = new Map();
+  }
+
+  function renderStorageStatus() {
+    const el = $('storageStatus');
+    el.className = 'small ' + (storageOk ? 'text-body-secondary' : 'text-warning-emphasis');
+    el.innerHTML = storageOk
+      ? '<i class="bi bi-hdd" aria-hidden="true"></i> Зберігається у браузері'
+      : '<i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Збереження недоступне — дані зникнуть після закриття сторінки';
+  }
+
+  /* ================== ФІЛЬТРАЦІЯ ================== */
+  function getFiltered() {
+    const filter = $('search').value.trim().toLowerCase();
+    const cat = $('categoryFilter').value;
+    return products.filter((p) =>
+      p.name.toLowerCase().includes(filter) && (cat === '' || p.category === cat)
+    );
+  }
+
+  function renderFilterOptions() {
+    const select = $('categoryFilter');
+    const current = select.value;
+    const cats = [...new Set(products.map((p) => p.category))].sort((a, b) => a.localeCompare(b, 'uk'));
+    select.length = 1;                                       // лишаємо «Усі категорії»
+    cats.forEach((c) => select.add(new Option(c, c)));
+    select.value = cats.includes(current) ? current : '';
+
+    const list = $('categoryList');                          // підказки для поля «Категорія» у формі
+    list.textContent = '';
+    cats.forEach((c) => list.appendChild(new Option(c, c)));
+  }
+
+  /* ================== ТАБЛИЦЯ ================== */
+  function colorOf(category) {
+    return slots.has(category) ? `var(--c${slots.get(category) + 1})` : 'var(--c-other)';
+  }
+
+  function stockBadge(q) {
+    if (q === 0) return '<span class="badge text-bg-danger"><i class="bi bi-x-circle-fill" aria-hidden="true"></i> Немає</span>';
+    if (q <= LOW_STOCK) return '<span class="badge text-bg-warning"><i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i> Мало</span>';
+    return '';
+  }
+
+  function renderTable() {
+    const list = getFiltered();
+    const body = $('productsBody');
+
+    if (list.length === 0) {
+      const msg = products.length === 0
+        ? 'Склад порожній. Натисніть «Додати товар», щоб створити перший запис.'
+        : 'Нічого не знайдено за поточним пошуком чи фільтром.';
+      body.innerHTML = `<tr><td colspan="6" class="text-center text-body-secondary py-5">${msg}</td></tr>`;
+    } else {
+      body.innerHTML = list.map((p) => `
+        <tr>
+          <td class="fw-medium name-cell">${esc(p.name)}</td>
+          <td><span class="badge badge-cat bg-body-secondary text-body border d-inline-flex align-items-center gap-2">
+            <span class="dot" style="background:${colorOf(p.category)}"></span>${esc(p.category)}</span></td>
+          <td class="text-end tnum text-nowrap">
+            <span class="d-inline-flex align-items-center justify-content-end gap-2">${stockBadge(p.quantity)}<span>${fmtInt.format(p.quantity)}</span></span>
+          </td>
+          <td class="text-end tnum text-nowrap">${money(toCents(p.price))}</td>
+          <td class="text-end tnum text-nowrap fw-semibold">${money(lineCents(p))}</td>
+          <td class="text-end text-nowrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-action="edit" data-id="${esc(p.id)}" aria-label="Редагувати: ${esc(p.name)}" title="Редагувати"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-danger" data-action="delete" data-id="${esc(p.id)}" aria-label="Видалити: ${esc(p.name)}" title="Видалити"><i class="bi bi-trash" aria-hidden="true"></i></button>
+          </td>
+        </tr>`).join('');
+    }
+
+    $('countInfo').textContent = `Показано ${list.length} з ${products.length} позицій`;
+    $('filteredTotal').textContent = money(totalCents(list));
+  }
+
+  /* ================== АНАЛІТИКА ================== */
+  function renderStats() {
+    $('totalValue').textContent = money(totalCents(products));
+    fitHero();
+    $('statItems').textContent = fmtInt.format(products.length);
+    $('statUnits').textContent = fmtInt.format(products.reduce((s, p) => s + p.quantity, 0));
+    $('statLow').textContent = fmtInt.format(products.filter((p) => p.quantity <= LOW_STOCK).length);
+  }
+
+  /* Великі суми не переносяться на новий рядок — зменшуємо шрифт, доки сума не вміститься */
+  function fitHero() {
+    const el = $('totalValue');
+    el.style.fontSize = '';
+    let size = parseFloat(getComputedStyle(el).fontSize);
+    while (el.scrollWidth > el.clientWidth && size > 22) {
+      size -= 2;
+      el.style.fontSize = size + 'px';
+    }
+  }
+
+  /* Дані для діаграми: вартість по категоріях; категорії поза 8 кольорами зводяться в «Інші». */
+  function getCategoryTotals() {
+    const byCat = new Map();
+    products.forEach((p) => byCat.set(p.category, (byCat.get(p.category) || 0) + lineCents(p)));
+    const rows = [...byCat]
+      .map(([name, cents]) => ({ name, cents, slot: slots.has(name) ? slots.get(name) : null }))
+      .filter((r) => r.cents > 0)
+      .sort((a, b) => b.cents - a.cents);
+    const colored = rows.filter((r) => r.slot !== null);
+    const rest = rows.filter((r) => r.slot === null);
+    if (rest.length) {
+      colored.push({ name: `Інші категорії (${rest.length})`, cents: rest.reduce((s, r) => s + r.cents, 0), slot: null });
+    }
+    return colored;
+  }
+
+  function renderLegend(rows, total) {
+    const ul = $('chartLegend');
+    ul.textContent = '';
+    rows.forEach((r) => {
+      const li = document.createElement('li');
+      li.className = 'd-flex align-items-center gap-2 py-1 border-top';
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      sw.style.background = r.slot !== null ? `var(--c${r.slot + 1})` : 'var(--c-other)';
+      const name = document.createElement('span');
+      name.className = 'flex-grow-1 text-break';
+      name.textContent = r.name;
+      const sum = document.createElement('span');
+      sum.className = 'tnum text-nowrap';
+      sum.textContent = money(r.cents);
+      const pct = document.createElement('span');
+      pct.className = 'tnum text-body-secondary text-end';
+      pct.style.minWidth = '3.6rem';
+      pct.textContent = fmtPct.format(r.cents / total);
+      li.append(sw, name, sum, pct);
+      ul.appendChild(li);
+    });
+  }
+
+  function chartOptions() {
+    const body = getComputedStyle(document.body);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return {
+      responsive: true,
+      maintainAspectRatio: true,
+      cutout: '62%',
+      animation: reduce ? false : { duration: 450 },
+      plugins: {
+        legend: { display: false },                          // легенду показано списком праворуч/нижче (з сумами)
+        tooltip: {
+          backgroundColor: getComputedStyle($('chartCard')).backgroundColor,
+          titleColor: body.color,
+          bodyColor: body.color,
+          borderColor: cssVar('--bs-border-color'),
+          borderWidth: 1,
+          padding: 10,
+          callbacks: {
+            label: (item) => {
+              const r = chartRows[item.dataIndex];
+              return ` ${money(r.cents)} · ${fmtPct.format(r.cents / chartTotal)}`;
+            }
+          }
+        }
+      }
+    };
+  }
+
+  /* Готує дані та оновлює doughnut-діаграму. */
+  function updateChartData() {
+    chartRows = getCategoryTotals();
+    chartTotal = chartRows.reduce((s, r) => s + r.cents, 0);
+    const empty = chartRows.length === 0;
+
+    $('chartWrap').classList.toggle('d-none', empty);
+    $('chartEmpty').classList.toggle('d-none', !empty);
+    renderLegend(chartRows, chartTotal);
+    if (empty) return;
+
+    const surface = getComputedStyle($('chartCard')).backgroundColor;   // 2px «зазор» кольору поверхні між секторами
+    const dataset = {
+      data: chartRows.map((r) => r.cents / 100),
+      backgroundColor: chartRows.map((r) => cssVar(r.slot !== null ? `--c${r.slot + 1}` : '--c-other')),
+      borderColor: surface,
+      hoverBorderColor: surface,
+      borderWidth: 2,
+      hoverOffset: 6
+    };
+    const labels = chartRows.map((r) => r.name);
+
+    $('assetChart').setAttribute('aria-label', 'Розподіл вартості складу: ' +
+      chartRows.map((r) => `${r.name} — ${fmtPct.format(r.cents / chartTotal)}`).join('; '));
+
+    if (!chart) {
+      Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+      chart = new Chart($('assetChart'), { type: 'doughnut', data: { labels, datasets: [dataset] }, options: chartOptions() });
+    } else {
+      chart.data.labels = labels;
+      chart.data.datasets[0] = dataset;
+      chart.options = chartOptions();
+      chart.update();
+    }
+  }
+
+  /* ================== СПІЛЬНЕ ОНОВЛЕННЯ ================== */
+  function renderAll() {
+    renderFilterOptions();
+    renderTable();
+    renderStats();
+    updateChartData();
+  }
+
+  function commit() {          // зберегти + перемалювати
+    saveState();
+    renderAll();
+  }
+
+  /* ================== ДОДАВАННЯ / РЕДАГУВАННЯ ================== */
+  let productModal, confirmModal;
+
+  function openProductModal(id) {
+    editingId = id || null;
+    const form = $('productForm');
+    form.classList.remove('was-validated');
+    const p = editingId ? products.find((x) => x.id === editingId) : null;
+    $('productModalTitle').textContent = p ? 'Редагування товару' : 'Новий товар';
+    $('fName').value = p ? p.name : '';
+    $('fCategory').value = p ? p.category : '';
+    $('fQty').value = p ? p.quantity : '';
+    $('fPrice').value = p ? p.price : '';
+    updateLinePreview();
+    productModal.show();
+  }
+
+  function updateLinePreview() {
+    const q = Number($('fQty').value) || 0;
+    const pr = Number($('fPrice').value) || 0;
+    $('fLineTotal').textContent = money(toCents(pr) * q);
+  }
+
+  /* Якщо категорія вже є (з іншим регістром) — використовуємо наявне написання, щоб не плодити дублікати. */
+  function matchCategory(input, excludeId) {
+    const lc = input.toLowerCase();
+    const existing = products.find((p) => p.id !== excludeId && p.category.toLowerCase() === lc);
+    return existing ? existing.category : input;
+  }
+
+  function onProductSubmit(e) {
+    e.preventDefault();
+    const form = $('productForm');
+    $('fName').value = cleanText($('fName').value);
+    $('fCategory').value = cleanText($('fCategory').value);
+    form.classList.add('was-validated');
+    if (!form.checkValidity()) return;
+
+    const data = {
+      name: $('fName').value,
+      category: matchCategory($('fCategory').value, editingId),
+      quantity: Number($('fQty').value),
+      price: toCents(Number($('fPrice').value)) / 100
+    };
+
+    if (editingId) {
+      const p = products.find((x) => x.id === editingId);
+      if (p) Object.assign(p, data);
+      showToast('Зміни збережено');
+    } else {
+      products.unshift({ id: uid(), ...data });
+      showToast('Товар додано');
+    }
+    productModal.hide();
+    commit();
+  }
+
+  /* ================== ВИДАЛЕННЯ ТА ПІДТВЕРДЖЕННЯ ================== */
+  function askConfirm({ title, text, okLabel, okClass, onConfirm }) {
+    $('confirmTitle').textContent = title;
+    $('confirmText').textContent = text;
+    const ok = $('confirmOk');
+    ok.textContent = okLabel;
+    ok.className = 'btn ' + okClass;
+    pendingConfirm = onConfirm;
+    confirmModal.show();
+  }
+
+  function deleteProduct(id) {
+    const p = products.find((x) => x.id === id);
+    if (!p) return;
+    askConfirm({
+      title: 'Видалити товар?',
+      text: `«${p.name}» буде видалено зі складу. Цю дію не можна скасувати.`,
+      okLabel: 'Видалити',
+      okClass: 'btn-danger',
+      onConfirm: () => {
+        products = products.filter((x) => x.id !== id);
+        commit();
+        showToast('Товар видалено');
+      }
+    });
+  }
+
+  function resetDemo() {
+    askConfirm({
+      title: 'Завантажити демо-дані?',
+      text: 'Поточний список товарів буде замінено демонстраційним набором.',
+      okLabel: 'Замінити',
+      okClass: 'btn-primary',
+      onConfirm: () => { seedDemo(); commit(); showToast('Демо-дані завантажено'); }
+    });
+  }
+
+  /* ================== ЕКСПОРТ CSV ================== */
+  function csvText(v) {                      // текстове поле: лапки + захист від формул Excel (=, +, -, @)
+    let s = String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  const csvNum = (cents) => (cents / 100).toFixed(2).replace('.', ',');   // десяткова кома — для українського Excel
+
+  function buildCsv() {
+    const lines = [['№', 'Назва', 'Категорія', 'Кількість', 'Ціна, грн', 'Сума, грн'].map(csvText).join(';')];
+    products.forEach((p, i) => {
+      lines.push([i + 1, csvText(p.name), csvText(p.category), p.quantity, csvNum(toCents(p.price)), csvNum(lineCents(p))].join(';'));
+    });
+    const units = products.reduce((s, p) => s + p.quantity, 0);
+    lines.push(['', csvText('РАЗОМ'), '', units, '', csvNum(totalCents(products))].join(';'));
+    return '﻿' + lines.join('\r\n') + '\r\n';        // BOM, щоб Excel правильно прочитав кирилицю
+  }
+
+  async function saveFile(filename, text) {
+    try {                                                   // у середовищах із власним механізмом збереження
+      if (window.claude && typeof window.claude.use === 'function') {
+        const dl = await window.claude.use('downloads');
+        if (dl) { await dl.save({ filename, data: text }); return; }
+      }
+    } catch (e) {
+      if (e && e.code === 'declined') return;
+    }
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function exportCsv() {
+    if (products.length === 0) { showToast('Склад порожній — експортувати нічого'); return; }
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const filename = `sklad-zvit-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.csv`;
+    await saveFile(filename, buildCsv());
+    showToast('Звіт сформовано: ' + filename);
+  }
+
+  /* ================== ІНІЦІАЛІЗАЦІЯ ================== */
+  document.addEventListener('DOMContentLoaded', () => {
+    productModal = bootstrap.Modal.getOrCreateInstance($('productModal'));
+    confirmModal = bootstrap.Modal.getOrCreateInstance($('confirmModal'));
+
+    if (!loadState()) seedDemo();      // відновлення стану після закриття браузера
+    saveState();
+    renderAll();
+
+    $('search').addEventListener('input', renderTable);
+    $('categoryFilter').addEventListener('change', renderTable);
+    $('addBtn').addEventListener('click', () => openProductModal(null));
+    $('exportBtn').addEventListener('click', exportCsv);
+    $('demoBtn').addEventListener('click', resetDemo);
+
+    $('productsBody').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-action]');
+      if (!btn) return;
+      if (btn.dataset.action === 'edit') openProductModal(btn.dataset.id);
+      if (btn.dataset.action === 'delete') deleteProduct(btn.dataset.id);
+    });
+
+    $('productForm').addEventListener('submit', onProductSubmit);
+    $('fQty').addEventListener('input', updateLinePreview);
+    $('fPrice').addEventListener('input', updateLinePreview);
+    $('productModal').addEventListener('shown.bs.modal', () => $('fName').focus());
+
+    $('confirmOk').addEventListener('click', () => {
+      const action = pendingConfirm;
+      pendingConfirm = null;
+      confirmModal.hide();
+      if (action) action();
+    });
+
+    window.addEventListener('resize', fitHero);
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+      document.documentElement.setAttribute('data-bs-theme', e.matches ? 'dark' : 'light');
+      updateChartData();
+    });
+  });
+  </script>
+</body>
+</html>
